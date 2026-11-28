@@ -4,6 +4,11 @@
 
 ### CI
 
+- New: the build jobs pass `--build-arg APP_VERSION=$CI_COMMIT_SHORT_SHA` to the runtime image
+  and to each `app/*Js` / `app/*Go` runtime image. A host Dockerfile that declares
+  `ARG APP_VERSION` and `ENV APP_VERSION=${APP_VERSION}` now knows at runtime which commit it
+  was built from; before, such an image always said its default (for example `unknown`).
+  Dockerfiles that do not declare it are unaffected. See `ci/README.md`.
 - **Changed (security):** the merge sign-off gate (`ci/require-approval.yml`,
   `ci/bin/require-approval.sh` and `bin/ubix ci:requireApproval`) now counts an Approve or 👍
   only from users listed in `UBIX_APPROVAL_OWNERS` / `MERGE_APPROVAL_OWNERS`. Before, any user

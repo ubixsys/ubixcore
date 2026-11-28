@@ -236,8 +236,12 @@ default:
       printf '{"gitlab-token":{"%s":{"username":"%s","token":"%s"}}}' "$CI_SERVER_HOST" "$AUTH_USER" "$AUTH_TOKEN" > "$AUTH_FILE"
 
       # --pull: resolve the base image afresh so a runtime update reaches the next build.
+      # Every runtime image (this one and the node/go app images below) gets
+      # APP_VERSION=<short sha>; a Dockerfile that declares `ARG APP_VERSION` and
+      # `ENV APP_VERSION=${APP_VERSION}` can tell at runtime which commit it was built from.
       docker buildx build --pull --provenance=false --sbom=false --platform "$PLATFORMS" --push \
         $(cache_args runtime) \
+        --build-arg "APP_VERSION=${CI_COMMIT_SHORT_SHA}" \
         --secret id=composer_auth,src="$AUTH_FILE" \
         -t "$RUNTIME_REF" -t "$RUNTIME_SHA_REF" -f "$UBIX_RUNTIME_DOCKERFILE" .
       docker buildx build --provenance=false --sbom=false --platform linux/amd64 --push \
@@ -256,7 +260,7 @@ default:
           -t "${NODE_SHA_REF}-${SLUG}-ci" -f "$UBIX_NODE_DOCKERFILE" .
         docker buildx build --provenance=false --sbom=false --platform "$PLATFORMS" --push \
           $(cache_args "node-${SLUG}") \
-          --build-arg "APP_DIR=app/${APP}" \
+          --build-arg "APP_DIR=app/${APP}" --build-arg "APP_VERSION=${CI_COMMIT_SHORT_SHA}" \
           -t "${NODE_REF}-${SLUG}" -t "${NODE_SHA_REF}-${SLUG}" -f "$UBIX_NODE_DOCKERFILE" .
       done
       # Go apps: the same two-image model from one Dockerfile.
@@ -267,7 +271,7 @@ default:
           -t "${CI_REGISTRY_IMAGE}:${CI_COMMIT_SHA}-go-${SLUG}-ci" -f "$UBIX_GO_DOCKERFILE" .
         docker buildx build --provenance=false --sbom=false --platform "$PLATFORMS" --push \
           $(cache_args "go-${SLUG}") \
-          --build-arg "APP_DIR=app/${APP}" \
+          --build-arg "APP_DIR=app/${APP}" --build-arg "APP_VERSION=${CI_COMMIT_SHORT_SHA}" \
           -t "${CI_REGISTRY_IMAGE}:${CI_COMMIT_REF_SLUG}-go-${SLUG}" \
           -t "${CI_REGISTRY_IMAGE}:${CI_COMMIT_SHA}-go-${SLUG}" -f "$UBIX_GO_DOCKERFILE" .
       done
