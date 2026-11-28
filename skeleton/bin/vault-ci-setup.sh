@@ -46,7 +46,16 @@ seed() { # seed <name> key=value...
 }
 [ -n "${TEST_DB_HOST:-}" ] && seed test-db host="$TEST_DB_HOST" port="${TEST_DB_PORT:-3306}" username="$TEST_DB_USERNAME" password="$TEST_DB_PASSWORD" database="$TEST_DB_DATABASE"
 [ -n "${COMPOSER_DEPLOY_TOKEN:-}" ] && seed composer username="$COMPOSER_DEPLOY_USERNAME" token="$COMPOSER_DEPLOY_TOKEN"
-[ -n "${DISCORD_OPS_WEBHOOK_URL:-}" ] && seed discord ops_webhook_url="$DISCORD_OPS_WEBHOOK_URL" alerts_webhook_url="${DISCORD_ALERTS_WEBHOOK_URL:-}" reviews_webhook_url="${DISCORD_REVIEWS_WEBHOOK_URL:-}"
+# Discord, by purpose (ubixsys-docs standards/ops-notifications): alerts, deploys, database, maintenance.
+# Only for a project that needs its own routing; most leave this unset and use secret/ubixcore/discord.
+# The seed writes the whole secret, so it carries every key that is set, ops included
+# (the fallback every channel uses), and leaves out the empty ones.
+discord_keys=()
+for ch in alerts deploys database maintenance ops; do
+  var="DISCORD_$(printf '%s' "$ch" | tr '[:lower:]' '[:upper:]')_WEBHOOK_URL"
+  [ -n "${!var:-}" ] && discord_keys+=("${ch}_webhook_url=${!var}")
+done
+[ "${#discord_keys[@]}" -gt 0 ] && seed discord "${discord_keys[@]}"
 
 echo "-- CI token (policy ${PROJECT}-ci-ro, 1 year)"
 curl -sS -f -H "$H" -X POST "$V/v1/auth/token/create" \

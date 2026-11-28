@@ -583,10 +583,10 @@ ai-review-mr:
       fi
       docker rm -f "$MIGRATE_CONTAINER" >/dev/null 2>&1 || true
       SUMMARY="$(grep -v '^Migration target overrides\|^  ENV\|^  MYSQL' migrate.log | sed '/^[[:space:]]*$/d' | tail -20)"
-      if [ "$RC" -eq 0 ]; then COLOR=3066993; TITLE="🗄️ Migrations applied — $T"
-      elif grep -q '^HELD:' migrate.log; then COLOR=15105570; TITLE="🗄️ Migrations HELD (destructive) — $T"
-      else COLOR=15158332; TITLE="🗄️ Migrations FAILED — $T"; fi
-      discord ops "$COLOR" "$TITLE" "Ref: ${CI_COMMIT_REF_NAME} · [${CI_COMMIT_SHORT_SHA}](${CI_PROJECT_URL}/-/commit/${CI_COMMIT_SHA}) · [job](${CI_JOB_URL})
+      if [ "$RC" -eq 0 ]; then CH=database; COLOR=3066993; TITLE="🗄️ Migrations applied — $T"
+      elif grep -q '^HELD:' migrate.log; then CH=database; COLOR=15105570; TITLE="🗄️ Migrations HELD (destructive) — $T"
+      else CH=alerts; COLOR=15158332; TITLE="🗄️ Migrations FAILED — $T"; fi
+      discord "$CH" "$COLOR" "$TITLE" "Ref: ${CI_COMMIT_REF_NAME} · [${CI_COMMIT_SHORT_SHA}](${CI_PROJECT_URL}/-/commit/${CI_COMMIT_SHA}) · [job](${CI_JOB_URL})
       \`\`\`
       ${SUMMARY}
       \`\`\`"
@@ -914,7 +914,7 @@ require-approval-mr:
         -e MYSQL_READ_USERNAME="$MYSQL_WRITE_USERNAME" -e MYSQL_READ_PASSWORD="$MYSQL_WRITE_PASSWORD" \
         "$CI_REGISTRY_IMAGE:$CI_COMMIT_REF_SLUG" \
         php bin/ubix "cron:$MAINTENANCE_TASK" 2>&1 | tee maintenance.log
-      discord ops 3066993 "🧹 Maintenance: $MAINTENANCE_TASK — $TIER" "Ref: ${CI_COMMIT_REF_NAME} · [job](${CI_JOB_URL})
+      discord maintenance 3066993 "🧹 Maintenance: $MAINTENANCE_TASK — $TIER" "Ref: ${CI_COMMIT_REF_NAME} · [job](${CI_JOB_URL})
       \`\`\`
       $(tail -5 maintenance.log)
       \`\`\`"

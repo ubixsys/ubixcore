@@ -22,9 +22,9 @@ deploy_notify() {
     local who="${GITLAB_USER_NAME:-${USER:-unknown}}"
     local link="${CI_PIPELINE_URL:-}"
     if [ "$rc" -eq 0 ]; then
-        discord ops 3066993 "Deployed ${ENVIRONMENT}" "\`${sha}\` ${CI_COMMIT_TITLE:-} — by ${who}${link:+\nPipeline: ${link}}"
+        discord deploys 3066993 "Deployed ${ENVIRONMENT}" "\`${sha}\` ${CI_COMMIT_TITLE:-} — by ${who}${link:+\nPipeline: ${link}}"
     else
-        discord ops 15158332 "Deploy FAILED on ${ENVIRONMENT}" "\`${sha}\` — by ${who} (exit ${rc})${link:+\nPipeline: ${link}}"
+        discord alerts 15158332 "Deploy FAILED on ${ENVIRONMENT}" "\`${sha}\` — by ${who} (exit ${rc})${link:+\nPipeline: ${link}}"
     fi
 }
 trap deploy_notify EXIT

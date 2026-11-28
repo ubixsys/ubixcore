@@ -9,6 +9,15 @@
   `ARG APP_VERSION` and `ENV APP_VERSION=${APP_VERSION}` now knows at runtime which commit it
   was built from; before, such an image always said its default (for example `unknown`).
   Dockerfiles that do not declare it are unaffected. See `ci/README.md`.
+- **Notifications by purpose.** The pipeline and the deploy and promote scripts post to
+  Discord by what happened, not to one `ops` channel: deploys and promotions to `deploys`;
+  migrations applied or held, and destructive-migration acknowledgements, to `database`;
+  scheduled maintenance to `maintenance`; a failed deploy and failed migrations to `alerts`
+  (they used to go to `ops` with the routine news). Each reads `<channel>_webhook_url` as
+  before and falls back to `ops_webhook_url` when its own key is missing, `alerts` included (a
+  failure in the routine channel beats a silent one), so nothing goes quiet. The skeleton's
+  `vault-ci-setup.sh` seeds whichever Discord keys are set, `ops` included, and leaves out empty
+  ones. The unused `reviews` channel is gone from the docs.
 - **Changed (security):** the merge sign-off gate (`ci/require-approval.yml`,
   `ci/bin/require-approval.sh` and `bin/ubix ci:requireApproval`) now counts an Approve or 👍
   only from users listed in `UBIX_APPROVAL_OWNERS` / `MERGE_APPROVAL_OWNERS`. Before, any user
