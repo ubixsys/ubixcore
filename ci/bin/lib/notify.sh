@@ -90,11 +90,10 @@ discord_webhook() {
 discord() {
     local channel="$1" color="$2" title="$3" text="$4" url payload sender
     url="$(discord_webhook "$channel")"
-    # The purpose channels fall back to the legacy #ops webhook, so a project whose
-    # secret has not got the new keys yet still posts somewhere (ops-notifications).
-    case "$channel" in deploys|database|maintenance)
-        [ -n "$url" ] || url="$(discord_webhook ops)" ;;
-    esac
+    # Every channel falls back to the legacy #ops webhook, alerts included: a failure
+    # posted in the routine channel beats a failure nobody hears about, and a project
+    # whose secret lacks the purpose keys still posts (ops-notifications).
+    if [ -z "$url" ] && [ "$channel" != ops ]; then url="$(discord_webhook ops)"; fi
     if [ -z "$url" ]; then
         vault_for_branch ""
         echo "No Discord webhook for #${channel}: skipping notify (tried \$DISCORD_$(printf '%s' "$channel" | tr '[:lower:]' '[:upper:]')_WEBHOOK_URL, then ${channel}_webhook_url at secret/$(ubix_vault_prefix)/discord and secret/ubixcore/discord on ${VAULT_ADDR}; CI token $([ -n "${VAULT_TOKEN:-}" ] && echo present || echo MISSING))"
