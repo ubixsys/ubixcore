@@ -4,6 +4,11 @@
 
 ### CI
 
+- New: the build jobs pass `--build-arg APP_VERSION=$CI_COMMIT_SHORT_SHA` to the runtime image
+  and to each `app/*Js` / `app/*Go` runtime image. A host Dockerfile that declares
+  `ARG APP_VERSION` and `ENV APP_VERSION=${APP_VERSION}` now knows at runtime which commit it
+  was built from; before, such an image always said its default (for example `unknown`).
+  Dockerfiles that do not declare it are unaffected. See `ci/README.md`.
 - **Notifications by purpose.** The pipeline and the deploy and promote scripts post to
   Discord by what happened, not to one `ops` channel: deploys and promotions to `deploys`;
   migrations applied or held, and destructive-migration acknowledgements, to `database`;
