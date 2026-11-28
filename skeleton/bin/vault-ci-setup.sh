@@ -46,7 +46,9 @@ seed() { # seed <name> key=value...
 }
 [ -n "${TEST_DB_HOST:-}" ] && seed test-db host="$TEST_DB_HOST" port="${TEST_DB_PORT:-3306}" username="$TEST_DB_USERNAME" password="$TEST_DB_PASSWORD" database="$TEST_DB_DATABASE"
 [ -n "${COMPOSER_DEPLOY_TOKEN:-}" ] && seed composer username="$COMPOSER_DEPLOY_USERNAME" token="$COMPOSER_DEPLOY_TOKEN"
-[ -n "${DISCORD_OPS_WEBHOOK_URL:-}" ] && seed discord ops_webhook_url="$DISCORD_OPS_WEBHOOK_URL" alerts_webhook_url="${DISCORD_ALERTS_WEBHOOK_URL:-}" reviews_webhook_url="${DISCORD_REVIEWS_WEBHOOK_URL:-}"
+# Discord, by purpose (ubixsys-docs standards/ops-notifications): alerts, deploys, database, maintenance.
+# Only for a project that needs its own routing; most leave this unset and use secret/ubixcore/discord.
+[ -n "${DISCORD_ALERTS_WEBHOOK_URL:-}" ] && seed discord alerts_webhook_url="$DISCORD_ALERTS_WEBHOOK_URL" deploys_webhook_url="${DISCORD_DEPLOYS_WEBHOOK_URL:-}" database_webhook_url="${DISCORD_DATABASE_WEBHOOK_URL:-}" maintenance_webhook_url="${DISCORD_MAINTENANCE_WEBHOOK_URL:-}"
 
 echo "-- CI token (policy ${PROJECT}-ci-ro, 1 year)"
 curl -sS -f -H "$H" -X POST "$V/v1/auth/token/create" \

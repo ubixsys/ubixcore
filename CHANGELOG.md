@@ -4,6 +4,14 @@
 
 ### CI
 
+- **Notifications by purpose.** The pipeline and the deploy and promote scripts post to
+  Discord by what happened, not to one `ops` channel: deploys and promotions to `deploys`;
+  migrations applied or held, and destructive-migration acknowledgements, to `database`;
+  scheduled maintenance to `maintenance`; a failed deploy and failed migrations to `alerts`
+  (they used to go to `ops` with the routine news). Each reads `<channel>_webhook_url` as
+  before; `deploys`, `database` and `maintenance` fall back to `ops_webhook_url` when their own
+  key is missing, so nothing goes quiet; `alerts` never falls back. The skeleton's
+  `vault-ci-setup.sh` seeds the new keys. The unused `reviews` channel is gone from the docs.
 - **Changed (security):** the merge sign-off gate (`ci/require-approval.yml`,
   `ci/bin/require-approval.sh` and `bin/ubix ci:requireApproval`) now counts an Approve or 👍
   only from users listed in `UBIX_APPROVAL_OWNERS` / `MERGE_APPROVAL_OWNERS`. Before, any user

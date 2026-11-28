@@ -49,7 +49,7 @@ DESTRUCTIVE=$(printf '%s\n' "$MIGRATION_DIFF" | grep '^[+].*Destructive:' || tru
 if [ -n "$DESTRUCTIVE" ]; then
     if [ "${PROMOTE_ACK_DESTRUCTIVE:-0}" = "1" ]; then
         echo "Destructive migration in batch, ACKNOWLEDGED by $WHO. Proceeding."
-        discord ops 15105570 "⚠️ ${SRC}→${TARGET}: promoting WITH a destructive migration" "\`${SHORT}\` acknowledged by ${WHO}${LINK:+\nPipeline: ${LINK}}"
+        discord database 15105570 "⚠️ ${SRC}→${TARGET}: promoting WITH a destructive migration" "\`${SHORT}\` acknowledged by ${WHO}${LINK:+\nPipeline: ${LINK}}"
     else
         echo "${SRC}->${TARGET} auto-promotion HALTED: destructive migration in the batch. Review, then run the promote-to-${TARGET}-destructive manual job."
         discord alerts 15105570 "⚠️ ${SRC}→${TARGET} promotion halted" "A \`Destructive:\` migration is in \`${SHORT}\`. Review it, then run **promote-to-${TARGET}-destructive** on the pipeline.${LINK:+\nPipeline: ${LINK}}"
@@ -71,7 +71,7 @@ URL="https://oauth2:${TOKEN}@${CI_SERVER_HOST:?CI_SERVER_HOST}/${CI_PROJECT_PATH
 echo "Promoting ${SRC}@${SHORT} -> ${TARGET} (fast-forward only)"
 if OUT=$(git -C "$PROJECT_DIR" push "$URL" "${SHA}:refs/heads/${TARGET}" 2>&1); then
     echo "$OUT"; echo "Promoted to $TARGET."
-    discord ops 3066993 "🚀 Promoted ${SRC} → ${TARGET}" "\`${SHORT}\` ${CI_COMMIT_TITLE:-}: the ${TARGET} pipeline now builds and deploys.${LINK:+\nPipeline: ${LINK}}"
+    discord deploys 3066993 "🚀 Promoted ${SRC} → ${TARGET}" "\`${SHORT}\` ${CI_COMMIT_TITLE:-}: the ${TARGET} pipeline now builds and deploys.${LINK:+\nPipeline: ${LINK}}"
 else
     echo "$OUT"
     case "$OUT" in
