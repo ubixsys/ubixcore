@@ -15,7 +15,7 @@
 # Secrets are read from secret/<VAULT_KV_PREFIX>/<path>; the prefix defaults to
 # CI_PROJECT_NAME.
 #
-# Discord webhook for channel <name> (ops | alerts | reviews), first found wins:
+# Discord webhook for channel <name> (alerts | deploys | database | maintenance; ops is the legacy fallback), first found wins:
 #   1. env DISCORD_<NAME>_WEBHOOK_URL
 #   2. secret/<prefix>/discord, key <name>_webhook_url
 #   3. secret/ubixcore/discord, same key
@@ -73,7 +73,7 @@ vault_kv() {
     vault_read_key "$(ubix_vault_prefix)/$1" "$2"
 }
 
-# discord_webhook <ops|alerts|reviews> — prints the URL or nothing.
+# discord_webhook <alerts|deploys|database|maintenance|ops> — prints the URL or nothing.
 discord_webhook() {
     local name="$1" upper url path
     upper="$(printf '%s' "$name" | tr '[:lower:]' '[:upper:]')"
@@ -85,11 +85,15 @@ discord_webhook() {
     done
 }
 
-# discord <ops|alerts|reviews> <color-int> <title> <text>
+# discord <alerts|deploys|database|maintenance|ops> <color-int> <title> <text>
 # Posts one embed. color: 3066993 green · 15158332 red · 15105570 orange · 3447003 blue.
 discord() {
     local channel="$1" color="$2" title="$3" text="$4" url payload sender
     url="$(discord_webhook "$channel")"
+    # Every channel falls back to the legacy #ops webhook, alerts included: a failure
+    # posted in the routine channel beats a failure nobody hears about, and a project
+    # whose secret lacks the purpose keys still posts (ops-notifications).
+    if [ -z "$url" ] && [ "$channel" != ops ]; then url="$(discord_webhook ops)"; fi
     if [ -z "$url" ]; then
         vault_for_branch ""
         echo "No Discord webhook for #${channel}: skipping notify (tried \$DISCORD_$(printf '%s' "$channel" | tr '[:lower:]' '[:upper:]')_WEBHOOK_URL, then ${channel}_webhook_url at secret/$(ubix_vault_prefix)/discord and secret/ubixcore/discord on ${VAULT_ADDR}; CI token $([ -n "${VAULT_TOKEN:-}" ] && echo present || echo MISSING))"
