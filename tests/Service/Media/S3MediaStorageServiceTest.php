@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Ubix\Tests\Service\Media;
 
 use Aws\Api\DateTimeResult;
+use Aws\CommandInterface as Command;
 use Aws\MockHandler;
 use Aws\Result;
 use Aws\S3\Exception\S3Exception;
@@ -29,6 +30,13 @@ final class S3MediaStorageServiceTest extends UbixConcreteClassOrEnumTestCase im
         'MEDIA_S3_ENDPOINT', 'MEDIA_S3_BUCKET', 'MEDIA_S3_USE_PATH_STYLE_ENDPOINT',
         'MEDIA_S3_PUBLIC_BASE_URL', 'MEDIA_S3_PUBLIC_ENDPOINT',
     ];
+
+    /**
+     * Commands answered by a recording() MockHandler entry, in order
+     *
+     * @var list<Command> $sent
+     */
+    private array $sent = [];
 
     /**
      * Test that the class is following uBix standards
@@ -351,29 +359,112 @@ final class S3MediaStorageServiceTest extends UbixConcreteClassOrEnumTestCase im
     }
 
     /**
-     * The deleteObjectsUnderPrefix() method lists every page and deletes each page in one call
+     * The deleteObjectsUnderPrefix() method lists every page under the prefix and deletes exactly the listed keys, one call a page
      *
      * @return void
      */
     public function testDeleteObjectsUnderPrefixDeletesEveryListedPage(): void
     {
         $mock = new MockHandler();
-        $mock->append(new Result([
+        $mock->append($this->recording([
             'Contents'              => [['Key' => 'o/1/hls/v1/master.m3u8'], ['Key' => 'o/1/hls/v1/seg_00000.ts']],
             'IsTruncated'           => true,
             'NextContinuationToken' => 'page-2',
         ]));
-        $mock->append(new Result([]));
-        $mock->append(new Result([
+        $mock->append($this->recording([]));
+        $mock->append($this->recording([
             'Contents'    => [['Key' => 'o/1/hls/v1/seg_00001.ts']],
             'IsTruncated' => false,
         ]));
-        $mock->append(new Result([]));
+        $mock->append($this->recording([]));
 
-        $deleted = $this->serviceWithClient($this->clientWithMock($mock))->deleteObjectsUnderPrefix('o/1/hls/v1/');
+        $deleted                                               = $this->serviceWithClient($this->clientWithMock($mock))->deleteObjectsUnderPrefix('o/1/hls/v1/');
+        [$firstList, $firstDelete, $secondList, $secondDelete] = $this->sent + [null, null, null, null];
 
         $this->assertSame(3, $deleted);
         $this->assertSame(0, $mock->count(), 'every queued response was consumed: two lists, two deletes');
+        $this->assertSame(['ListObjectsV2', 'DeleteObjects', 'ListObjectsV2', 'DeleteObjects'], $this->sentNames());
+        $this->assertInstanceOf(Command::class, $firstList);
+        $this->assertInstanceOf(Command::class, $firstDelete);
+        $this->assertInstanceOf(Command::class, $secondList);
+        $this->assertInstanceOf(Command::class, $secondDelete);
+
+
+        $this->assertSame('test-bucket', $firstList['Bucket']);
+        $this->assertSame('o/1/hls/v1/', $firstList['Prefix'], 'the first list is scoped to the prefix');
+        $this->assertFalse($firstList->hasParam('ContinuationToken'), 'the first list starts at the beginning');
+        $this->assertSame('o/1/hls/v1/', $secondList['Prefix'], 'the second list is scoped to the prefix too');
+        $this->assertSame('page-2', $secondList['ContinuationToken'], 'the second list continues from the first page');
+
+        $this->assertSame('test-bucket', $firstDelete['Bucket']);
+        $this->assertSame(
+            [['Key' => 'o/1/hls/v1/master.m3u8'], ['Key' => 'o/1/hls/v1/seg_00000.ts']],
+            $this->deletedKeys($firstDelete['Delete']),
+            'the first delete names exactly the keys on the first page',
+        );
+        $this->assertSame(
+            [['Key' => 'o/1/hls/v1/seg_00001.ts']],
+            $this->deletedKeys($secondDelete['Delete']),
+            'the second delete names exactly the keys on the second page',
+        );
+    }
+
+    /**
+     * The deleteObjectsUnderPrefix() method fails, rather than reporting success, when a page says it is truncated but gives no continuation token
+     *
+     * @return void
+     */
+    public function testDeleteObjectsUnderPrefixFailsOnTruncatedPageWithoutToken(): void
+    {
+        $mock = new MockHandler();
+        $mock->append(new Result(['Contents' => [['Key' => 'o/1/a/x']], 'IsTruncated' => true]));
+        $mock->append(new Result([]));
+
+        $logger = $this->createMock(Logger::class);
+        $logger->expects($this->once())
+            ->method('warning')
+            ->with('Deleting objects under prefix failed part way', ['count' => 1, 'prefix' => 'o/1/a/']);
+
+        $this->expectException(DtoException::class);
+        $this->expectExceptionMessage('truncated');
+
+        (new S3MediaStorageService($logger, $this->clientWithMock($mock)))->deleteObjectsUnderPrefix('o/1/a/');
+    }
+
+    /**
+     * The deleteObjectsUnderPrefix() method fails on a listed object without a key instead of skipping it
+     *
+     * @return void
+     */
+    public function testDeleteObjectsUnderPrefixFailsOnListedObjectWithoutKey(): void
+    {
+        $mock = new MockHandler();
+        $mock->append(new Result(['Contents' => [['Key' => 'o/1/a/x'], ['Size' => 3]], 'IsTruncated' => false]));
+
+        $this->expectException(DtoException::class);
+
+        $this->serviceWithClient($this->clientWithMock($mock))->deleteObjectsUnderPrefix('o/1/a/');
+    }
+
+    /**
+     * The deleteObjectsUnderPrefix() method wraps an object-store error from the listing in a DtoException
+     *
+     * @return void
+     */
+    public function testDeleteObjectsUnderPrefixWrapsListingError(): void
+    {
+        $mock   = new MockHandler();
+        $client = $this->clientWithMock($mock);
+
+        $mock->append(new S3Exception(
+            'Access Denied',
+            $client->getCommand('ListObjectsV2', ['Bucket' => 'test-bucket', 'Prefix' => 'o/1/a/']),
+            ['code' => 'AccessDenied'],
+        ));
+
+        $this->expectException(DtoException::class);
+
+        $this->serviceWithClient($client)->deleteObjectsUnderPrefix('o/1/a/');
     }
 
     /**
@@ -489,6 +580,49 @@ final class S3MediaStorageServiceTest extends UbixConcreteClassOrEnumTestCase im
     private function serviceWithClient(S3Client $client): S3MediaStorageService
     {
         return new S3MediaStorageService($this->createStub(Logger::class), $client);
+    }
+
+    /**
+     * The `Objects` of a recorded DeleteObjects command's `Delete` argument
+     *
+     * @param mixed $delete The recorded `Delete` argument
+     *
+     * @return mixed
+     */
+    private function deletedKeys(mixed $delete): mixed
+    {
+        return is_array($delete) ? ($delete['Objects'] ?? null) : null;
+    }
+
+    /**
+     * A MockHandler entry that records the command it answers in $this->sent, then returns a result holding the given data
+     *
+     * @param array<string, mixed> $data The result's data
+     *
+     * @return callable
+     */
+    private function recording(array $data): callable
+    {
+        return function (Command $command) use ($data): Result {
+            $this->sent[] = $command;
+
+            return new Result($data);
+        };
+    }
+
+    /**
+     * The names of the commands recorded so far, in order
+     *
+     * @return list<string>
+     */
+    private function sentNames(): array
+    {
+        $names = [];
+        foreach ($this->sent as $command) {
+            $names[] = $command->getName();
+        }
+
+        return $names;
     }
 
     /**

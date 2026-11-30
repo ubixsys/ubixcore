@@ -7,7 +7,8 @@
 - **New (breaking for implementers):** `MediaStorageServiceInterface::deleteObjectsUnderPrefix(string $prefix): int`
   removes every object under a "directory" prefix (non-empty, relative, ending in `/`, no `..`),
   listing with ListObjectsV2 and deleting each 1,000-key page with one DeleteObjects call; per-key
-  errors S3 returns inside a 200 are treated as failures. For outputs written as a family whose file
+  errors S3 returns inside a 200 are treated as failures, as are a page marked truncated with no
+  continuation token and a listed object without a key, so a partial delete never reports success. For outputs written as a family whose file
   names the caller does not track, such as a versioned HLS package. Any class implementing the
   interface outside uBixCore must add the method.
 
