@@ -10,6 +10,7 @@ use Aws\Result;
 use Aws\S3\Exception\S3Exception;
 use Aws\S3\S3Client;
 use DateTime;
+use PHPUnit\Framework\Attributes\DataProvider;
 use Psr\Log\LoggerInterface as Logger;
 use Ubix\Exception\DtoException;
 use Ubix\Service\Media\S3MediaStorageService;
@@ -347,6 +348,97 @@ final class S3MediaStorageServiceTest extends UbixConcreteClassOrEnumTestCase im
         $this->expectException(DtoException::class);
 
         $this->serviceWithClient($client)->deleteObject('some-key');
+    }
+
+    /**
+     * The deleteObjectsUnderPrefix() method lists every page and deletes each page in one call
+     *
+     * @return void
+     */
+    public function testDeleteObjectsUnderPrefixDeletesEveryListedPage(): void
+    {
+        $mock = new MockHandler();
+        $mock->append(new Result([
+            'Contents'              => [['Key' => 'o/1/hls/v1/master.m3u8'], ['Key' => 'o/1/hls/v1/seg_00000.ts']],
+            'IsTruncated'           => true,
+            'NextContinuationToken' => 'page-2',
+        ]));
+        $mock->append(new Result([]));
+        $mock->append(new Result([
+            'Contents'    => [['Key' => 'o/1/hls/v1/seg_00001.ts']],
+            'IsTruncated' => false,
+        ]));
+        $mock->append(new Result([]));
+
+        $deleted = $this->serviceWithClient($this->clientWithMock($mock))->deleteObjectsUnderPrefix('o/1/hls/v1/');
+
+        $this->assertSame(3, $deleted);
+        $this->assertSame(0, $mock->count(), 'every queued response was consumed: two lists, two deletes');
+    }
+
+    /**
+     * The deleteObjectsUnderPrefix() method makes no delete call when nothing is under the prefix
+     *
+     * @return void
+     */
+    public function testDeleteObjectsUnderPrefixWithNothingThereDeletesNothing(): void
+    {
+        $mock = new MockHandler();
+        $mock->append(new Result(['IsTruncated' => false]));
+
+        $this->assertSame(0, $this->serviceWithClient($this->clientWithMock($mock))->deleteObjectsUnderPrefix('o/1/hls/v9/'));
+        $this->assertSame(0, $mock->count());
+    }
+
+    /**
+     * The deleteObjectsUnderPrefix() method treats per-key errors in a 200 DeleteObjects response as a failure
+     *
+     * @return void
+     */
+    public function testDeleteObjectsUnderPrefixFailsOnPerKeyErrors(): void
+    {
+        $mock = new MockHandler();
+        $mock->append(new Result(['Contents' => [['Key' => 'o/1/a/x']], 'IsTruncated' => false]));
+        $mock->append(new Result(['Errors' => [['Key' => 'o/1/a/x', 'Code' => 'AccessDenied']]]));
+
+        $this->expectException(DtoException::class);
+
+        $this->serviceWithClient($this->clientWithMock($mock))->deleteObjectsUnderPrefix('o/1/a/');
+    }
+
+    /**
+     * The deleteObjectsUnderPrefix() method refuses a prefix that could widen to the bucket or a sibling, before calling the store
+     *
+     * @param string $prefix The unsafe prefix
+     *
+     * @return void
+     */
+    #[DataProvider('unsafePrefixes')]
+    public function testDeleteObjectsUnderPrefixRefusesUnsafePrefixes(string $prefix): void
+    {
+        $mock = new MockHandler();
+
+        $this->expectException(DtoException::class);
+
+        $this->serviceWithClient($this->clientWithMock($mock))->deleteObjectsUnderPrefix($prefix);
+    }
+
+    /**
+     * Prefixes deleteObjectsUnderPrefix() must refuse
+     *
+     * @return array<string, array{string}>
+     */
+    public static function unsafePrefixes(): array
+    {
+        return [
+            'absolute'          => ['/o/1/'],
+            'backslash'         => ['o/1\\x/'],
+            'bucket root'       => ['/'],
+            'control character' => ["o/\x00/"],
+            'empty'             => [''],
+            'no trailing slash' => ['o/1'],
+            'parent segment'    => ['o/../1/'],
+        ];
     }
 
     /**

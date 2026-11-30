@@ -77,7 +77,7 @@ final class S3MediaStorageService implements MediaStorageService
      * @param ?S3Client $s3Client A pre-built S3 client to use instead of one built from `MEDIA_S3_*` environment configuration (optional) (default: null) — production wiring never sets this; it exists so tests can inject an `Aws\MockHandler`-backed client and exercise this class with no network access
      */
     public function __construct(
-        private Logger $logger, // @phpstan-ignore property.onlyWritten (Logger is a required dependency of most uBixCore classes but has not been implemented in this class yet)
+        private Logger $logger,
         private ?S3Client $s3Client = null,
     ) {
     }
@@ -261,6 +261,81 @@ final class S3MediaStorageService implements MediaStorageService
                 previous: $e,
             );
         }
+    }
+
+    /**
+     * {@inheritDoc}
+     *
+     * Lists with ListObjectsV2 (1,000 keys a page) and removes each page with one
+     * DeleteObjects call. A per-key error inside a DeleteObjects response is a failure
+     * too: S3 reports those in the body with a 200, so they are checked explicitly.
+     *
+     * @throws DtoException If the prefix is not a safe directory prefix, or a list or delete fails
+     */
+    public function deleteObjectsUnderPrefix(string $prefix): int
+    {
+        $unsafe = $prefix === ''
+        || ! str_ends_with($prefix, '/')
+        || str_starts_with($prefix, '/')
+        || str_contains($prefix, '\\')
+        || str_contains($prefix, '..')
+        || preg_match('/[\x00-\x1F\x7F]/', $prefix) === 1;
+
+        if ($unsafe) {
+            throw new DtoException(
+                'A prefix to delete under must be non-empty, relative, end in "/" and contain no ".."',
+                ExceptionCode::MEDIA_STORAGE_OPERATION_FAILED->value,
+            );
+        }
+
+        $deleted = 0;
+        $token   = null;
+
+        try {
+            do {
+                $arguments = ['Bucket' => $this->bucket(), 'Prefix' => $prefix, 'MaxKeys' => 1000];
+                if ($token !== null) {
+                    $arguments['ContinuationToken'] = $token;
+                }
+
+                $page    = $this->getClient()->listObjectsV2($arguments);
+                $objects = [];
+                $listed  = $page['Contents'] ?? [];
+                foreach (is_array($listed) ? $listed : [] as $object) {
+                    if (is_array($object) && is_string($object['Key'] ?? null)) {
+                        $objects[] = ['Key' => $object['Key']];
+                    }
+                }
+
+                if ($objects !== []) {
+                    $result = $this->getClient()->deleteObjects([
+                        'Bucket' => $this->bucket(),
+                        'Delete' => ['Objects' => $objects, 'Quiet' => true],
+                    ]);
+                    $errors = $result['Errors'] ?? [];
+                    if (is_array($errors) && $errors !== []) {
+                        throw new DtoException(
+                            sprintf('The object store refused to delete %d object(s) under the prefix', count($errors)),
+                            ExceptionCode::MEDIA_STORAGE_OPERATION_FAILED->value,
+                        );
+                    }
+                    $deleted += count($objects);
+                }
+
+                $next  = $page['NextContinuationToken'] ?? null;
+                $token = ($page['IsTruncated'] ?? false) === true && is_string($next) ? $next : null;
+            } while ($token !== null);
+        } catch (AwsException $e) {
+            throw new DtoException(
+                'Failed to delete objects under a prefix in the object store',
+                ExceptionCode::MEDIA_STORAGE_OPERATION_FAILED->value,
+                previous: $e,
+            );
+        }
+
+        $this->logger->info('Deleted objects under prefix', ['count' => $deleted, 'prefix' => $prefix]);
+
+        return $deleted;
     }
 
     /**

@@ -160,4 +160,22 @@ interface MediaStorageServiceInterface
      * @return void
      */
     public function deleteObject(string $objectKey): void;
+
+    /**
+     * Permanently remove every object whose key starts with a prefix
+     *
+     * For outputs written as a family under one prefix -- a segmented video package,
+     * a set of renditions -- where the caller knows the directory but not every file
+     * name in it. The prefix must be a "directory": non-empty and ending in `/`, so a
+     * typo cannot widen it to the whole bucket or to a sibling (`a/1` would also match
+     * `a/10/...`). Objects are listed and deleted in batches; a prefix with nothing
+     * under it deletes nothing and is not an error.
+     *
+     * @param string $prefix A key prefix ending in `/`, e.g. `owner/7/video/9/hls/v1/`
+     *
+     * @throws \Ubix\Exception\DtoException If the prefix is unsafe (empty, absolute, not ending in `/`, containing `..`), or listing or deleting fails; objects already deleted stay deleted
+     *
+     * @return int How many objects were deleted
+     */
+    public function deleteObjectsUnderPrefix(string $prefix): int;
 }
