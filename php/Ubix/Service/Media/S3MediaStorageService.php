@@ -77,7 +77,7 @@ final class S3MediaStorageService implements MediaStorageService
      * @param ?S3Client $s3Client A pre-built S3 client to use instead of one built from `MEDIA_S3_*` environment configuration (optional) (default: null) — production wiring never sets this; it exists so tests can inject an `Aws\MockHandler`-backed client and exercise this class with no network access
      */
     public function __construct(
-        private Logger $logger, // @phpstan-ignore property.onlyWritten (Logger is a required dependency of most uBixCore classes but has not been implemented in this class yet)
+        private Logger $logger,
         private ?S3Client $s3Client = null,
     ) {
     }
@@ -261,6 +261,144 @@ final class S3MediaStorageService implements MediaStorageService
                 previous: $e,
             );
         }
+    }
+
+    /**
+     * {@inheritDoc}
+     *
+     * Lists with ListObjectsV2 (1,000 keys a page) and removes each page with one
+     * DeleteObjects call. A per-key error inside a DeleteObjects response is a failure
+     * too: S3 reports those in the body with a 200, so they are checked explicitly.
+     *
+     * @throws DtoException If the prefix is not a safe directory prefix, or a list or delete fails
+     */
+    public function deleteObjectsUnderPrefix(string $prefix): int
+    {
+        $unsafe = $prefix === ''
+        || ! str_ends_with($prefix, '/')
+        || str_starts_with($prefix, '/')
+        || str_contains($prefix, '\\')
+        || str_contains($prefix, '..')
+        || preg_match('/[\x00-\x1F\x7F]/', $prefix) === 1;
+
+        if ($unsafe) {
+            throw new DtoException(
+                'A prefix to delete under must be non-empty, relative, end in "/" and contain no ".."',
+                ExceptionCode::MEDIA_STORAGE_OPERATION_FAILED->value,
+            );
+        }
+
+        $deleted = 0;
+        $token   = null;
+
+        try {
+            do {
+                $arguments = ['Bucket' => $this->bucket(), 'Prefix' => $prefix, 'MaxKeys' => 1000];
+                if ($token !== null) {
+                    $arguments['ContinuationToken'] = $token;
+                }
+
+                $page    = $this->getClient()->listObjectsV2($arguments);
+                $objects = $this->listedKeys($page['Contents'] ?? []);
+
+                if ($objects !== []) {
+                    $result = $this->getClient()->deleteObjects([
+                        'Bucket' => $this->bucket(),
+                        'Delete' => ['Objects' => $objects, 'Quiet' => true],
+                    ]);
+                    $errors = $result['Errors'] ?? [];
+                    if (is_array($errors) && $errors !== []) {
+                        throw new DtoException(
+                            sprintf('The object store refused to delete %d object(s) under the prefix', count($errors)),
+                            ExceptionCode::MEDIA_STORAGE_OPERATION_FAILED->value,
+                        );
+                    }
+                    $deleted += count($objects);
+                }
+
+                $token = $this->nextContinuationToken($page['IsTruncated'] ?? false, $page['NextContinuationToken'] ?? null);
+            } while ($token !== null);
+        } catch (DtoException $e) {
+            $this->logger->warning('Deleting objects under prefix failed part way', ['count' => $deleted, 'prefix' => $prefix]);
+
+            throw $e;
+        } catch (AwsException $e) {
+            $this->logger->warning('Deleting objects under prefix failed part way', ['count' => $deleted, 'prefix' => $prefix]);
+
+            throw new DtoException(
+                'Failed to delete objects under a prefix in the object store',
+                ExceptionCode::MEDIA_STORAGE_OPERATION_FAILED->value,
+                previous: $e,
+            );
+        }
+
+        $this->logger->info('Deleted objects under prefix', ['count' => $deleted, 'prefix' => $prefix]);
+
+        return $deleted;
+    }
+
+    /**
+     * The keys of one ListObjectsV2 page, shaped for DeleteObjects
+     *
+     * An entry without a string key is a malformed listing, not something to skip: skipping
+     * it would leave an object behind while the caller is told the prefix is clean.
+     *
+     * @param mixed $contents The page's `Contents`
+     *
+     * @throws DtoException If the listing is not a list of objects with string keys
+     *
+     * @return list<array{Key: string}>
+     */
+    private function listedKeys(mixed $contents): array
+    {
+        if (! is_array($contents)) {
+            throw new DtoException(
+                'The object store returned a malformed listing',
+                ExceptionCode::MEDIA_STORAGE_OPERATION_FAILED->value,
+            );
+        }
+
+        $objects = [];
+        foreach ($contents as $object) {
+            if (! is_array($object) || ! is_string($object['Key'] ?? null)) {
+                throw new DtoException(
+                    'The object store returned a listed object without a key',
+                    ExceptionCode::MEDIA_STORAGE_OPERATION_FAILED->value,
+                );
+            }
+            $objects[] = ['Key' => $object['Key']];
+        }
+
+        return $objects;
+    }
+
+    /**
+     * The token for the next ListObjectsV2 page, or null when the listing is complete
+     *
+     * A page marked truncated must carry a token. Some S3-compatible stores have been
+     * known to omit it; ending the loop there would report a partial delete as complete.
+     *
+     * @param mixed $isTruncated The page's `IsTruncated`
+     * @param mixed $next        The page's `NextContinuationToken`
+     *
+     * @throws DtoException If the page is truncated but carries no usable token
+     *
+     * @return ?string
+     */
+    private function nextContinuationToken(mixed $isTruncated, mixed $next): ?string
+    {
+        if ($isTruncated !== true) {
+            return null;
+        }
+
+        if (! is_string($next) || $next === '') {
+            throw new DtoException(
+                'The object store listing is truncated but gave no continuation token',
+                ExceptionCode::MEDIA_STORAGE_OPERATION_FAILED->value,
+            );
+        }
+
+        return $next;
     }
 
     /**
