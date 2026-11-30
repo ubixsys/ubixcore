@@ -162,7 +162,7 @@ interface MediaStorageServiceInterface
     public function deleteObject(string $objectKey): void;
 
     /**
-     * Permanently remove every object whose key starts with a prefix
+     * Delete every object whose key starts with a prefix
      *
      * For outputs written as a family under one prefix -- a segmented video package,
      * a set of renditions -- where the caller knows the directory but not every file
@@ -170,6 +170,11 @@ interface MediaStorageServiceInterface
      * typo cannot widen it to the whole bucket or to a sibling (`a/1` would also match
      * `a/10/...`). Objects are listed and deleted in batches; a prefix with nothing
      * under it deletes nothing and is not an error.
+     *
+     * "Deleted" is what a plain delete means to the store. On a bucket with versioning
+     * enabled that is a delete marker per key: the objects disappear from reads and
+     * listings, but their bytes and the storage they use remain until a lifecycle rule
+     * or a versioned delete removes them.
      *
      * @param string $prefix A key prefix ending in `/`, e.g. `owner/7/video/9/hls/v1/`
      *
