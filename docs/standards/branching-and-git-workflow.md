@@ -1,6 +1,6 @@
 # Branching and Git Workflow
 
-> **Status:** v0.14 — every merge needs a human sign-off since 2026-09-30 (see [Merge sign-off](#merge-sign-off-2026-09-30)); initial decisions resolved 2026-05-18; concurrent agent-session model added 2026-07-08 (see [Concurrent Agent Sessions](#concurrent-agent-sessions)); worktree bootstrap shipped as `ubix code:worktree`; `dev` is MR-only since 2026-07-30, with the machine gate's first pre-merge leg (`cspell-knip-mr`) added 2026-08-24 (see [One land path](#one-land-path-mr-only-dev-2026-07-30)); the path beyond `dev` is [Promotion to Production](#promotion-to-production-dev--staging--main--prod); remaining enforcement candidates tracked in [Future Automation](#future-automation-next-iteration). **v0.13 (2026-09-12): this document now describes two repository profiles** — see [Repository Profiles](#repository-profiles). uBixCore itself moved to the framework profile (trunk + tags) when it stopped deploying anything; hosts built from the skeleton keep the product profile unchanged.
+> **Status:** v0.15: an agent's MR carries an approval checklist since 2026-12-16 (see [Approval checklist](#approval-checklist-2026-12-16)). v0.14 — every merge needs a human sign-off since 2026-09-30 (see [Merge sign-off](#merge-sign-off-2026-09-30)); initial decisions resolved 2026-05-18; concurrent agent-session model added 2026-07-08 (see [Concurrent Agent Sessions](#concurrent-agent-sessions)); worktree bootstrap shipped as `ubix code:worktree`; `dev` is MR-only since 2026-07-30, with the machine gate's first pre-merge leg (`cspell-knip-mr`) added 2026-08-24 (see [One land path](#one-land-path-mr-only-dev-2026-07-30)); the path beyond `dev` is [Promotion to Production](#promotion-to-production-dev--staging--main--prod); remaining enforcement candidates tracked in [Future Automation](#future-automation-next-iteration). **v0.13 (2026-09-12): this document now describes two repository profiles** — see [Repository Profiles](#repository-profiles). uBixCore itself moved to the framework profile (trunk + tags) when it stopped deploying anything; hosts built from the skeleton keep the product profile unchanged.
 
 This document defines how branches are created, kept in sync, and merged in uBix Core and in the
 projects built on it — whether the work is done by a human or by an AI agent session.
@@ -325,6 +325,26 @@ with `MERGE_APPROVAL_OWNERS` set and a token in `APPROVAL_GITLAB_TOKEN` (falls b
 protected, because MR branches are unprotected). Then turn **Pipelines must succeed** on.
 uBixCore's own `require-approval` job in `.gitlab-ci.yml` is the reference.
 
+### Approval checklist (2026-12-16)
+
+**An agent that opens or pushes to an MR posts an approval checklist on it before asking for
+sign-off, and posts it again after every push.** The sign-off above says the owner looked; the
+checklist is what they look at. It is a comment, never an approval.
+
+- **Per commit:** what the commit message says it does, the evidence that it does (a command
+  and its result, a passing test, a file and line), and a one-step way for the owner to check it.
+- **Then:** the checks run and their results, what was not verified and why, the decisions only
+  the owner can make, and what is left for later.
+- **Fresh and specific.** It names the head commit it was written against and is re-run on the
+  branch's own code: a shared `vendor/`, virtualenv or editable install can import another
+  branch's code and give false results. A new push makes it stale.
+- **Honest.** A claim without evidence is marked unverified, not left out. A failing job is
+  reported with its cause; `require-approval` before sign-off is named as failing by design.
+- **How:** the `approval-checklist` skill (`.claude/skills/approval-checklist/SKILL.md`) has the
+  steps, the format and the commands for GitLab and GitHub.
+- **Honest limit:** a norm, not yet a gate. Making `require-approval` look for a checklist that
+  names the head commit is a [Future Automation](#future-automation-next-iteration) candidate.
+
 ### The fast-path (feature/slice → `dev`) — HISTORICAL (superseded by MR-only, 2026-07-30)
 
 Two humans rarely `git push origin dev` in the same second; two agents easily can. This protocol serializes the window and keeps it short:
@@ -471,6 +491,7 @@ This document codifies the workflow as norms. The next iteration of this standar
 | Docs / README / CHANGELOG in-sync gate | `ubix code:review --changelog-check` — flags PRs that change user-visible behavior without touching `CHANGELOG.md` or the relevant `docs/` page. |
 | Migration gate | Existing `ubix migrations:*` commands extended with a PR-gate mode that fails if new migrations don't conform to [`docs/standards/migrations.md`](migrations.md). |
 | No unresolved TBDs in touched standards docs | `ubix code:review` extension — scans touched `docs/standards/*` files for `**TBD**` markers and fails if any remain unresolved or unticketed. |
+| Approval checklist present and current | `ubix ci:requireApproval` extension: also require an MR note starting `## Approval checklist` that names the head SHA, so a push after the checklist re-arms the gate. |
 | Heads-up norm for structural changes | `ubix branch:notify-structural` — detects when a PR touches `php/Ubix/*` or `ts/Ubix/*` and prompts the author to post in the team channel before merging. |
 
 Until those land, the gates above are enforced by reviewer discipline + PR-template checklists.
@@ -529,3 +550,4 @@ Initial decisions resolved during 2026-05-18 review:
 | 0.11 | 2026-08-14 | Christopher W. Olsen | Added **Promotion to Production** (`dev` → `staging` → `main` → prod): the automatic dev→staging mirror promotion and its destructive-migration halt, the two deliberate manual clicks (`promote-to-main`, then `deploy-prod`), the fast-forward-only/never-forced rule for `main` vs staging's lease-guarded mirror, the prod button matrix, and an explicit statement that **no mechanical correctness gate exists in front of prod** (the `release-gate.md` sign-off queue is still design-only). Also documents the CalVer release cut and its `UBIX_CHANGELOG_DELETIONS_OK=1` acknowledgment. Written because the only authoritative description of promotion lived in `bin/promote-to-main.sh` + `.gitlab-ci.yml` comments, and `continuous-delivery/plan.md` §5 described the shipped job as unbuilt future work |
 | 0.12 | 2026-08-24 | Christopher W. Olsen | The machine gate gains its first **pre-merge** leg: `cspell-knip-mr` runs on every MR pipeline, so an MR is no longer reviewed by Claude and nothing else. Records why it is visibility and not yet enforcement (**Pipelines must succeed** is still OFF — now listed with the other server-side settings), why that leg went first (no built image, no secret; the rest need `build-dev`), and what a red job predicts: a merge that reds `dev`'s `lint-and-test`, which stage-gates `deploy-dev` and stops `dev` being redeployed for everyone. Written after that happened on 2026-07-31 and again on 2026-08-24 |
 | 0.14 | 2026-09-30 | Christopher W. Olsen | **Merge sign-off.** Every merge needs an Approve or a 👍, enforced by the `ci:requireApproval` job plus *Pipelines must succeed*, not by GitLab approval rules (paid tier, and they deadlock when every MR is authored by the owner). Owner self-sign-off allowed and logged; fails open; agents never approve. |
+| 0.15 | 2026-12-16 | Christopher W. Olsen | **Approval checklist.** An agent posts a checklist on its MR before sign-off and after every push: each commit's claim, its evidence and a one-step check, then checks run, not verified, decisions and left for later. Shipped with the `approval-checklist` skill; enforcing it in `ci:requireApproval` listed under Future Automation. |

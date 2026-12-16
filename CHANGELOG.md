@@ -38,6 +38,11 @@
 
 ### Agents
 
+- **Approval checklist on every agent MR.** `docs/standards/branching-and-git-workflow.md`
+  § Approval checklist (v0.15): an agent posts a comment pairing each commit's claim with its
+  evidence and a one-step check, before asking for sign-off and after every push. The new
+  `approval-checklist` skill in `.claude/skills/` has the steps and format.
+
 - `CLAUDE.md` and the branching standard: agents now resolve review threads themselves once
   they have replied with a `Fixed:` / `Dismissed:` / `Deferred:` marker, posting as their own
   bot account; they still never approve, 👍, press merge or arm auto-merge.
