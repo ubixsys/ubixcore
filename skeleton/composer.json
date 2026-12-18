@@ -7,7 +7,7 @@
     "prefer-stable": true,
     "require": {
         "php": "^8.5",
-        "ubixsys/ubixcore": "^0.2"
+        "ubixsys/ubixcore": "^0.47"
     },
     "require-dev": {
         "phpstan/phpstan": "^2.1",

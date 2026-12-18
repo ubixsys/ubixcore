@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+### Skeleton
+
+- Fixed: the skeleton required `ubixsys/ubixcore: ^0.2`, which in Composer means 0.2.x, so
+  `composer create-project ubixsys/ubixcore-skeleton` installed framework **v0.2.1** instead of
+  the current release. It now requires `^0.47`. Projects created from the skeleton before this
+  should run `composer require 'ubixsys/ubixcore:^0.47'` (v0.2.1 is also one of the tags the
+  history-scrub runbook lists for the hardcoded bearer token).
+- New: `tests/SkeletonComposerTest.php` fails when the skeleton's requirement does not allow the
+  newest `## x.y.z` release in this changelog, so each release MR has to move it too.
+
 ### Media
 
 - **New (breaking for implementers):** `MediaStorageServiceInterface::deleteObjectsUnderPrefix(string $prefix): int`
